@@ -5,8 +5,9 @@
 
 namespace blablacar_service {
 
-AuthMiddleware::AuthMiddleware(StoragePgComponent& storage, bool enabled)
-    : storage_(storage), enabled_(enabled) {}
+AuthMiddleware::AuthMiddleware(StorageMongoComponent& mongo_storage,
+                               bool enabled)
+    : mongo_storage_(mongo_storage), enabled_(enabled) {}
 
 void AuthMiddleware::HandleRequest(
     userver::server::http::HttpRequest& request,
@@ -22,7 +23,8 @@ void AuthMiddleware::HandleRequest(
   if (auth_header.starts_with(bearer_prefix)) {
     std::string token = auth_header.substr(bearer_prefix.length());
 
-    auto login = storage_.GetLoginByToken(token);
+    // Идем в Монгу проверять токен
+    auto login = mongo_storage_.GetLoginByToken(token);
     if (login) {
       context.SetData("X-User-Login", *login);
       Next(request, context);
@@ -38,7 +40,8 @@ AuthMiddlewareFactory::AuthMiddlewareFactory(
     const userver::components::ComponentConfig& config,
     const userver::components::ComponentContext& context)
     : HttpMiddlewareFactoryBase(config, context),
-      storage_(context.FindComponent<StoragePgComponent>()) {}
+      // Находим компонент Монги при инициализации фабрики
+      mongo_storage_(context.FindComponent<StorageMongoComponent>()) {}
 
 std::unique_ptr<userver::server::middlewares::HttpMiddlewareBase>
 AuthMiddlewareFactory::Create(
@@ -46,7 +49,8 @@ AuthMiddlewareFactory::Create(
     userver::yaml_config::YamlConfig middleware_config) const {
   bool is_enabled = !middleware_config.IsMissing();
 
-  return std::make_unique<AuthMiddleware>(storage_, is_enabled);
+  // Передаем компонент Монги в создаваемый middleware
+  return std::make_unique<AuthMiddleware>(mongo_storage_, is_enabled);
 }
 
 void AppendAuthMiddleware(userver::components::ComponentList& component_list) {

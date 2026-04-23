@@ -3,6 +3,8 @@
 #include <string_view>
 #include <userver/components/component_list.hpp>
 #include <userver/server/handlers/http_handler_base.hpp>
+#include <userver/utils/uuid4.hpp>
+#include "../storage_mongo.hpp"
 #include "../storage_pg.hpp"
 
 namespace blablacar_service {
@@ -18,7 +20,8 @@ class LoginUserHandler final
       userver::server::request::RequestContext&) const override;
 
  private:
-  StoragePgComponent& storage_;
+  StoragePgComponent& pg_storage_;
+  StorageMongoComponent& mongo_storage_;
 };
 
 class CreateUserHandler final
@@ -101,7 +104,8 @@ class CreateTripHandler final
       userver::server::request::RequestContext&) const override;
 
  private:
-  StoragePgComponent& storage_;
+  StoragePgComponent& pg_storage_;
+  StorageMongoComponent& mongo_storage_;
 };
 
 class AddUserToTripHandler final
@@ -115,7 +119,7 @@ class AddUserToTripHandler final
       userver::server::request::RequestContext&) const override;
 
  private:
-  StoragePgComponent& storage_;
+  StorageMongoComponent& mongo_storage_;
 };
 
 class GetTripHandler final : public userver::server::handlers::HttpHandlerBase {
@@ -128,7 +132,7 @@ class GetTripHandler final : public userver::server::handlers::HttpHandlerBase {
       userver::server::request::RequestContext&) const override;
 
  private:
-  StoragePgComponent& storage_;
+  StorageMongoComponent& mongo_storage_;
 };
 
 void AppendApiHandlers(userver::components::ComponentList& component_list);

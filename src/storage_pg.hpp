@@ -1,27 +1,27 @@
 #pragma once
 
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
-#include <optional>
-#include <memory>
 
 // Provide coroutine support for Clang
 #if defined(__clang__)
-  #if __has_include(<coroutine>)
-    #include <coroutine>
-  #elif __has_include(<experimental/coroutine>)
-    #include <experimental/coroutine>
-    namespace std {
-      using std::experimental::coroutine_handle;
-      using std::experimental::suspend_always;
-      using std::experimental::suspend_never;
-      using std::experimental::noop_coroutine;
-      template<class Promise = void>
-      using coroutine_traits = std::experimental::coroutine_traits<Promise>;
-    }
-  #endif
+#if __has_include(<coroutine>)
+#include <coroutine>
+#elif __has_include(<experimental/coroutine>)
+#include <experimental/coroutine>
+namespace std {
+using std::experimental::coroutine_handle;
+using std::experimental::noop_coroutine;
+using std::experimental::suspend_always;
+using std::experimental::suspend_never;
+template <class Promise = void>
+using coroutine_traits = std::experimental::coroutine_traits<Promise>;
+}  // namespace std
+#endif
 #else
-  #include <coroutine>
+#include <coroutine>
 #endif
 
 #include <userver/components/component_list.hpp>
@@ -43,15 +43,14 @@ class StoragePgComponent final
 
   // Users
   bool AddUser(const User& user);
-  std::optional<std::string> LoginUser(const std::string& login,
-                                       const std::string& password);
-  std::optional<std::string> GetLoginByToken(const std::string& token) const;
+  bool LoginUser(const std::string& login, const std::string& password);
   std::optional<User> GetUserByLogin(const std::string& login) const;
   std::vector<User> SearchUsersByName(const std::string& mask) const;
 
   // Routes
   std::string AddRoute(Route route);
   std::vector<Route> GetRoutesByUser(const std::string& login) const;
+  std::optional<Route> GetRouteById(const std::string& route_id) const;
 
   // Trips
   std::string AddTrip(Trip trip);

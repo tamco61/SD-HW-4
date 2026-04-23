@@ -138,6 +138,15 @@ async def test_trips_flow(service_client):
         # doesn't require auth according to static_config.yaml, but maybe it should?
     )
     assert response.status == 200
+    assert response.json() == {'status': 'ok'}
+
+    # Re-adding the same participant should stay idempotent because Mongo uses $addToSet
+    response = await service_client.post(
+        '/v1/trips/add-user',
+        json={'trip_id': trip_id, 'login': 'participant1'}
+    )
+    assert response.status == 200
+    assert response.json() == {'status': 'ok'}
 
     # 5. Get trip
     response = await service_client.get('/v1/trips', params={'id': trip_id})
@@ -146,9 +155,13 @@ async def test_trips_flow(service_client):
     assert trip_data['id'] == trip_id
     assert trip_data['route_id'] == route_id
     assert 'participant1' in trip_data['participants']
+    assert trip_data['participants'].count('participant1') == 1
 
     # 6. Get non-existent trip
-    response = await service_client.get('/v1/trips', params={'id': 'not-existing-trip-id'})
+    response = await service_client.get(
+        '/v1/trips',
+        params={'id': '507f1f77bcf86cd799439012'}
+    )
     assert response.status == 404
     assert response.json() == {'error': 'Trip not found'}
 
@@ -157,8 +170,52 @@ async def test_trips_flow(service_client):
         '/v1/trips/add-user',
         json={'trip_id': 'not-existing-trip-id', 'login': 'participant1'}
     )
+    assert response.status == 400
+    assert 'error' in response.json()
+
+    # 8. Existing-format but missing Mongo trip should return 404
+    response = await service_client.get(
+        '/v1/trips',
+        params={'id': '507f1f77bcf86cd799439011'}
+    )
     assert response.status == 404
     assert response.json() == {'error': 'Trip not found'}
+
+    # 9. Invalid Mongo id should return 400
+    response = await service_client.get('/v1/trips', params={'id': 'bad-trip-id'})
+    assert response.status == 400
+    assert 'error' in response.json()
+
+    response = await service_client.post(
+        '/v1/trips/add-user',
+        json={'trip_id': 'bad-trip-id', 'login': 'participant1'}
+    )
+    assert response.status == 400
+    assert 'error' in response.json()
+
+async def test_create_trip_with_missing_route(service_client):
+    await service_client.post(
+        '/v1/users',
+        json={
+            'login': 'trip_route_guard',
+            'first_name': 'Trip',
+            'last_name': 'Guard',
+            'password': 'p'
+        }
+    )
+    res = await service_client.post(
+        '/v1/login',
+        json={'login': 'trip_route_guard', 'password': 'p'}
+    )
+    token = res.json()['token']
+
+    response = await service_client.post(
+        '/v1/trips',
+        json={'route_id': 'd290f1ee-6c54-4b01-90e6-d701748f0851'},
+        headers={'Authorization': f'Bearer {token}'}
+    )
+    assert response.status == 404
+    assert response.json() == {'error': 'Route not found'}
 
 async def test_bad_requests(service_client):
     # 1. Missing required JSON fields (e.g. missing 'password' when creating user)

@@ -1,9 +1,12 @@
 #include "api_handlers.hpp"
+
+#include <chrono>
+#include <stdexcept>
 #include <userver/components/component_context.hpp>
 #include <userver/formats/json/serialize.hpp>
 #include <userver/formats/json/value_builder.hpp>
 #include <utility>
-#include <stdexcept>
+
 
 namespace blablacar_service {
 
@@ -14,7 +17,8 @@ using userver::formats::json::ValueBuilder;
 using userver::server::http::HttpStatus;
 
 template <typename Func>
-std::string SafeHandle(const userver::server::http::HttpRequest& request, Func&& f) {
+std::string SafeHandle(const userver::server::http::HttpRequest& request,
+                       Func&& f) {
   try {
     return f();
   } catch (const userver::formats::json::Exception& e) {
@@ -34,7 +38,8 @@ LoginUserHandler::LoginUserHandler(
     const userver::components::ComponentConfig& config,
     const userver::components::ComponentContext& context)
     : HttpHandlerBase(config, context),
-      storage_(context.FindComponent<StoragePgComponent>()) {}
+      pg_storage_(context.FindComponent<StoragePgComponent>()),
+      mongo_storage_(context.FindComponent<StorageMongoComponent>()) {}
 
 std::string LoginUserHandler::HandleRequestThrow(
     const userver::server::http::HttpRequest& request,
@@ -44,14 +49,23 @@ std::string LoginUserHandler::HandleRequestThrow(
     auto login = json["login"].As<std::string>();
     auto password = json["password"].As<std::string>();
 
-    auto token = storage_.LoginUser(login, password);
-    if (!token) {
+    // 1. Идем в Postgres и проверяем логин/пароль
+    bool is_valid_user = pg_storage_.LoginUser(login, password);
+
+    if (!is_valid_user) {
       request.SetResponseStatus(HttpStatus::kUnauthorized);
       return std::string("{\"error\": \"Invalid credentials\"}");
     }
 
+    // 2. Если пароль верный — генерируем токен
+    std::string token = userver::utils::generators::GenerateUuid();
+
+    // 3. Сохраняем токен в MongoDB (с автоматическим TTL)
+    mongo_storage_.InsertAuthToken(token, login);
+
+    // 4. Отдаем токен клиенту
     ValueBuilder response;
-    response["token"] = *token;
+    response["token"] = token;
     return ToString(response.ExtractValue());
   });
 }
@@ -67,9 +81,10 @@ std::string CreateUserHandler::HandleRequestThrow(
     userver::server::request::RequestContext&) const {
   return SafeHandle(request, [&]() {
     auto json = FromString(request.RequestBody());
-    User user{
-        json["login"].As<std::string>(), json["first_name"].As<std::string>(),
-        json["last_name"].As<std::string>(), json["password"].As<std::string>()};
+    User user{json["login"].As<std::string>(),
+              json["first_name"].As<std::string>(),
+              json["last_name"].As<std::string>(),
+              json["password"].As<std::string>()};
 
     if (!storage_.AddUser(user)) {
       request.SetResponseStatus(HttpStatus::kConflict);
@@ -192,16 +207,23 @@ CreateTripHandler::CreateTripHandler(
     const userver::components::ComponentConfig& config,
     const userver::components::ComponentContext& context)
     : HttpHandlerBase(config, context),
-      storage_(context.FindComponent<StoragePgComponent>()) {}
+      pg_storage_(context.FindComponent<StoragePgComponent>()),
+      mongo_storage_(context.FindComponent<StorageMongoComponent>()) {}
 
 std::string CreateTripHandler::HandleRequestThrow(
     const userver::server::http::HttpRequest& request,
     userver::server::request::RequestContext&) const {
   return SafeHandle(request, [&]() {
     auto json = FromString(request.RequestBody());
-    Trip trip{"", json["route_id"].As<std::string>(), {}};
+    const auto route_id = json["route_id"].As<std::string>();
+    auto route = pg_storage_.GetRouteById(route_id);
+    if (!route) {
+      request.SetResponseStatus(HttpStatus::kNotFound);
+      return std::string("{\"error\": \"Route not found\"}");
+    }
 
-    std::string id = storage_.AddTrip(std::move(trip));
+    auto departure_time = std::chrono::system_clock::now();
+    std::string id = mongo_storage_.CreateTrip(*route, 0.0, departure_time);
     ValueBuilder builder;
     builder["id"] = id;
     return ToString(builder.ExtractValue());
@@ -212,7 +234,7 @@ AddUserToTripHandler::AddUserToTripHandler(
     const userver::components::ComponentConfig& config,
     const userver::components::ComponentContext& context)
     : HttpHandlerBase(config, context),
-      storage_(context.FindComponent<StoragePgComponent>()) {}
+      mongo_storage_(context.FindComponent<StorageMongoComponent>()) {}
 
 std::string AddUserToTripHandler::HandleRequestThrow(
     const userver::server::http::HttpRequest& request,
@@ -222,11 +244,23 @@ std::string AddUserToTripHandler::HandleRequestThrow(
     auto trip_id = json["trip_id"].As<std::string>();
     auto login = json["login"].As<std::string>();
 
-    if (!storage_.AddUserToTrip(trip_id, login)) {
-      request.SetResponseStatus(HttpStatus::kNotFound);
-      return std::string("{\"error\": \"Trip not found\"}");
+    switch (mongo_storage_.JoinTrip(trip_id, login)) {
+      case JoinTripResult::kJoined:
+      case JoinTripResult::kAlreadyJoined:
+        return std::string("{\"status\": \"ok\"}");
+      case JoinTripResult::kNotFound:
+        request.SetResponseStatus(HttpStatus::kNotFound);
+        return std::string("{\"error\": \"Trip not found\"}");
+      case JoinTripResult::kInvalidId:
+        request.SetResponseStatus(HttpStatus::kBadRequest);
+        return std::string("{\"error\": \"Bad request\"}");
+      case JoinTripResult::kError:
+        request.SetResponseStatus(HttpStatus::kInternalServerError);
+        return std::string("{\"error\": \"Internal server error\"}");
     }
-    return std::string("{\"status\": \"ok\"}");
+
+    request.SetResponseStatus(HttpStatus::kInternalServerError);
+    return std::string("{\"error\": \"Internal server error\"}");
   });
 }
 
@@ -234,7 +268,7 @@ GetTripHandler::GetTripHandler(
     const userver::components::ComponentConfig& config,
     const userver::components::ComponentContext& context)
     : HttpHandlerBase(config, context),
-      storage_(context.FindComponent<StoragePgComponent>()) {}
+      mongo_storage_(context.FindComponent<StorageMongoComponent>()) {}
 
 std::string GetTripHandler::HandleRequestThrow(
     const userver::server::http::HttpRequest& request,
@@ -245,7 +279,7 @@ std::string GetTripHandler::HandleRequestThrow(
       return std::string("{\"error\": \"Missing id argument\"}");
     }
     const auto& id = request.GetArg("id");
-    auto trip = storage_.GetTrip(id);
+    auto trip = mongo_storage_.GetTripById(id);
 
     if (!trip) {
       request.SetResponseStatus(HttpStatus::kNotFound);

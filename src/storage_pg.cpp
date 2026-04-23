@@ -18,9 +18,9 @@ StoragePgComponent::StoragePgComponent(
     const userver::components::ComponentConfig& config,
     const userver::components::ComponentContext& context)
     : LoggableComponentBase(config, context) {
-  pg_cluster_ = context.FindComponent<userver::components::Postgres>(
-                    "postgres-db")
-                    .GetCluster();
+  pg_cluster_ =
+      context.FindComponent<userver::components::Postgres>("postgres-db")
+          .GetCluster();
 }
 
 // Users
@@ -41,56 +41,21 @@ bool StoragePgComponent::AddUser(const User& user) {
   }
 }
 
-std::optional<std::string> StoragePgComponent::LoginUser(
-    const std::string& login, const std::string& password) {
+bool StoragePgComponent::LoginUser(const std::string& login,
+                                   const std::string& password) {
   try {
-    // Check credentials
+    // Просто проверяем, есть ли такой пользователь с таким паролем
     auto check_result = pg_cluster_->Execute(
         userver::storages::postgres::ClusterHostType::kMaster,
         userver::storages::postgres::Query{
             "SELECT login FROM users WHERE login = $1 AND password_hash = $2"},
         login, password);
 
-    if (check_result.IsEmpty()) {
-      return std::nullopt;
-    }
-
-    // Generate token
-    std::string token = userver::utils::generators::GenerateUuid();
-
-    // Store token
-    pg_cluster_->Execute(
-        userver::storages::postgres::ClusterHostType::kMaster,
-        userver::storages::postgres::Query{
-            "INSERT INTO auth_tokens (token, login, created_at, expires_at) "
-            "VALUES ($1, $2, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '24 hours')"},
-        token, login);
-
-    return token;
+    // Если выборка не пустая, значит логин и пароль верные
+    return !check_result.IsEmpty();
   } catch (const std::exception& e) {
-    LOG_ERROR() << "Failed to login user: " << e.what();
-    return std::nullopt;
-  }
-}
-
-std::optional<std::string> StoragePgComponent::GetLoginByToken(
-    const std::string& token) const {
-  try {
-    auto result = pg_cluster_->Execute(
-        userver::storages::postgres::ClusterHostType::kMaster,
-        userver::storages::postgres::Query{
-            "SELECT login FROM auth_tokens "
-            "WHERE token = $1 AND expires_at > CURRENT_TIMESTAMP"},
-        token);
-
-    if (result.IsEmpty()) {
-      return std::nullopt;
-    }
-
-    return result[0]["login"].As<std::string>();
-  } catch (const std::exception& e) {
-    LOG_ERROR() << "Failed to get login by token: " << e.what();
-    return std::nullopt;
+    LOG_ERROR() << "Failed to check user credentials: " << e.what();
+    return false;
   }
 }
 
@@ -192,6 +157,31 @@ std::vector<Route> StoragePgComponent::GetRoutesByUser(
   } catch (const std::exception& e) {
     LOG_ERROR() << "Failed to get routes by user: " << e.what();
     return {};
+  }
+}
+
+std::optional<Route> StoragePgComponent::GetRouteById(
+    const std::string& route_id) const {
+  try {
+    auto result = pg_cluster_->Execute(
+        userver::storages::postgres::ClusterHostType::kMaster,
+        userver::storages::postgres::Query{
+            "SELECT id, owner_login, points "
+            "FROM routes WHERE id = $1"},
+        route_id);
+
+    if (result.IsEmpty()) {
+      return std::nullopt;
+    }
+
+    Route route;
+    route.id = result[0]["id"].As<std::string>();
+    route.owner_login = result[0]["owner_login"].As<std::string>();
+    route.points = result[0]["points"].As<std::string>();
+    return route;
+  } catch (const std::exception& e) {
+    LOG_ERROR() << "Failed to get route by id: " << e.what();
+    return std::nullopt;
   }
 }
 

@@ -5,6 +5,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(DownloadUserver)
 
 set(USERVER_FEATURE_POSTGRESQL ON CACHE BOOL "" FORCE)
+find_package(userver COMPONENTS core postgresql mongo REQUIRED)
 find_package(userver COMPONENTS core postgresql QUIET)
 if(NOT userver_FOUND)
   # Tries TRY_DIR first, falls back to downloading userver from GitHub using CPM.
@@ -26,11 +27,13 @@ add_library(${PROJECT_NAME}_objs OBJECT
     src/handlers/api_handlers.hpp
     src/storage_pg.cpp
     src/storage_pg.hpp
+    src/storage_mongo.cpp
+    src/storage_mongo.hpp
     src/models.hpp
     src/auth_middleware.hpp
     src/auth_middleware.cpp
 )
-target_link_libraries(${PROJECT_NAME}_objs PUBLIC userver::core userver::postgresql)
+target_link_libraries(${PROJECT_NAME}_objs PUBLIC userver::core userver::postgresql userver::mongo)
 
 # Force include GCC 11 headers for coroutine support with Clang
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")

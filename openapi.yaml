@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: Trip Service API
   version: 1.0.0
-  description: API for managing users, routes, and trips.
+  description: API for managing users, routes, and trips. Trips are stored in MongoDB, while users and routes remain in PostgreSQL.
 servers:
   - url: http://localhost:8080/v1
     description: Local development server
@@ -261,6 +261,7 @@ paths:
   /trips:
     post:
       summary: Create a new trip
+      description: Creates a MongoDB trip document using an existing PostgreSQL route referenced by `route_id`.
       security:
         - bearerAuth: []
       requestBody:
@@ -282,8 +283,15 @@ paths:
                     example: "6c54f1ee-d290-4b01-90e6-d701748f0851"
         '401':
           description: Unauthorized
+        '404':
+          description: Route not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
     get:
       summary: Get trip by ID
+      description: Reads trip details from MongoDB and returns the backward-compatible response with route_id and participants.
       parameters:
         - in: query
           name: id
@@ -303,9 +311,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: Invalid MongoDB trip ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /trips/add-user:
     post:
       summary: Add a user to an existing trip
+      description: Adds a participant to a MongoDB trip document using `$addToSet`, so duplicate users are ignored.
       requestBody:
         required: true
         content:
@@ -321,6 +336,12 @@ paths:
                 $ref: '#/components/schemas/StatusResponse'
         '404':
           description: Trip not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '400':
+          description: Invalid MongoDB trip ID
           content:
             application/json:
               schema:

@@ -24,4 +24,21 @@ struct Trip {
   std::vector<std::string> participants_logins;
 };
 
+struct MongoRouteSnapshot {
+  std::string route_id;
+  std::string owner_login;
+  std::string raw_points;
+  std::vector<std::string> points;
+  double distance_km{0.0};
+};
+
+struct MongoTrip {
+  std::string id;
+  std::string owner_login;
+  std::string route_id;
+  MongoRouteSnapshot route;
+  std::string status;
+  std::vector<std::string> participants_logins;
+};
+
 }  // namespace blablacar_service

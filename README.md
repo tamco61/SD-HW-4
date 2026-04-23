@@ -405,3 +405,48 @@ std::optional<User> StoragePgComponent::GetUserByLogin(
 | `POST /v1/trips/add-user`     | `INSERT INTO trip_participants ... ON CONFLICT`                              |
 
 ---
+
+## Домашнее задание №4: MongoDB
+
+В рамках четвертого домашнего задания в проект была добавлена документоориентированная база данных MongoDB. 
+В MongoDB была частично перенесена логика управления токенами (уже интегрировано) и спроектирована модель для поездок (`trips`) и пользователей (`users`).
+
+### Новые файлы:
+- `schema_design.md` — Описание спроектированной документной модели с обоснованием выбора `embedded` и `references`.
+- `validation.js` — Скрипт для создания коллекции `trips` с применением `$jsonSchema` валидации.
+- `data.js` — Скрипт для вставки тестовых данных в MongoDB.
+- `queries.js` — Скрипт с примерами CRUD операций и пайплайном агрегации.
+
+### Интеграция API:
+В `src/storage_mongo.hpp` и `src/storage_mongo.cpp` добавлены методы `CreateTrip` и `JoinTrip`, реализующие работу с MongoDB через C++ драйвер фреймворка `userver`. Данные методы используют встроенный документ `route` и массивы `participants` в соответствии с новой схемой.
+
+Актуальное состояние интеграции:
+- `auth_tokens` и `trips` работают через MongoDB.
+- `users` и `routes` остаются в PostgreSQL.
+- Внешний API для `trips` сохранён совместимым: `POST /v1/trips` по-прежнему принимает `route_id`, а `GET /v1/trips` возвращает `id`, `route_id`, `participants`.
+- При создании поездки сервис читает маршрут из PostgreSQL и сохраняет в MongoDB совместимый документ: `route_id` + embedded `route`.
+
+### Инструкции по запуску MongoDB:
+
+1. MongoDB запускается автоматически в `docker-compose` (контейнер `mongo-blabla`).
+   ```bash
+   docker-compose up -d
+   ```
+
+2. Для выполнения скриптов (создание валидации, вставка данных, выполнение запросов) подключитесь к контейнеру с `mongosh`:
+   ```bash
+   docker exec -it mongo-blabla mongosh
+   ```
+
+3. Внутри `mongosh` выполните скрипты последовательно. Скрипты уже примонтированы в контейнер в `/app`, поэтому можно использовать `load()` напрямую:
+   ```javascript
+   // 1. Создание схемы и валидации
+   load("/app/validation.js") // Или просто вставьте код
+   
+   // 2. Вставка данных
+   load("/app/data.js")
+   
+   // 3. Запуск запросов
+   load("/app/queries.js")
+   ```
+*(Примечание: чтобы `load` сработал, можно пробросить файлы в контейнер через volumes в `docker-compose.yaml` или просто вставлять содержимое файлов в консоль `mongosh`).*

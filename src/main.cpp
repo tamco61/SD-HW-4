@@ -1,17 +1,18 @@
+#include <userver/clients/dns/component.hpp>
 #include <userver/clients/http/component.hpp>
 #include <userver/clients/http/middlewares/pipeline_component.hpp>
 #include <userver/components/minimal_server_component_list.hpp>
-#include <userver/clients/dns/component.hpp>
 #include <userver/server/handlers/ping.hpp>
 #include <userver/server/handlers/tests_control.hpp>
+#include <userver/storages/mongo/component.hpp>
 #include <userver/storages/postgres/component.hpp>
 #include <userver/testsuite/testsuite_support.hpp>
 #include <userver/utils/daemon_run.hpp>
 
 #include "auth_middleware.hpp"
 #include "handlers/api_handlers.hpp"
+#include "storage_mongo.hpp"
 #include "storage_pg.hpp"
-
 
 int main(int argc, char* argv[]) {
   auto component_list =
@@ -23,9 +24,11 @@ int main(int argc, char* argv[]) {
           .Append<userver::clients::http::MiddlewarePipelineComponent>()
           .Append<userver::server::handlers::TestsControl>()
           .Append<userver::clients::dns::Component>()
-          .Append<userver::components::Postgres>("postgres-db");
+          .Append<userver::components::Postgres>("postgres-db")
+          .Append<userver::components::Mongo>("mongo-blabla");
 
   blablacar_service::AppendStoragePg(component_list);
+  blablacar_service::AppendStorageMongo(component_list);
   blablacar_service::AppendApiHandlers(component_list);
   blablacar_service::AppendAuthMiddleware(component_list);
 
